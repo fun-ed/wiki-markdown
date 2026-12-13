@@ -61,23 +61,17 @@ browser.commands.onCommand.addListener(async (command) => {
 
 async function triggerCopyAsMarkdown(tabId, selectedOnly) {
   try {
-    const { html, metadata, imageUrls } = await browser.tabs.sendMessage(tabId, {
+    const { html, metadata } = await browser.tabs.sendMessage(tabId, {
       type: 'extractPageContent',
-      options: { includeImages: true, includeMetadata: true, selectedOnly },
+      options: { includeMetadata: true, selectedOnly },
     });
 
     if (!html) return;
-
-    let imageMap = {};
-    if (imageUrls.length > 0) {
-      imageMap = await handleFetchImages(imageUrls);
-    }
 
     await browser.tabs.sendMessage(tabId, {
       type: 'convertAndCopy',
       html,
       metadata,
-      imageMap,
     });
   } catch (e) {
     console.error('[Wiki↔MD] Copy failed:', e);

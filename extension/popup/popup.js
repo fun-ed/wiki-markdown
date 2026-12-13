@@ -487,13 +487,10 @@ function setupImportTab() {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
       const jiraMarkup = window.JiraMdConverter.markdownToJira(importMd.value);
 
-      // Also generate HTML for ProseMirror editors
-      const html = window.JiraMdConverter.J2M.md_to_html(importMd.value);
-
       const result = await browser.tabs.sendMessage(tab.id, {
         type: 'insertMarkdownToJira',
+        markdown: importMd.value,
         jiraMarkup,
-        html,
       });
 
       if (result.success) {
@@ -505,7 +502,7 @@ function setupImportTab() {
       showInsertStatus(`Error: ${e.message}`, 'error');
     } finally {
       btnInsert.disabled = false;
-      btnInsert.textContent = '⚡ Insert into Jira Page';
+      btnInsert.textContent = 'Insert into editor';
     }
   });
 

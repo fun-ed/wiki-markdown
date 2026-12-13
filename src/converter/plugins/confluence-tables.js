@@ -102,13 +102,14 @@ export function confluenceTablesPlugin(turndownService) {
 function extractRows(table) {
   const rows = [];
 
-  for (const tr of table.rows) {
+  for (const tr of Array.from(table.querySelectorAll('tr'))) {
+    if (tr.parentNode !== table && tr.parentNode.parentNode !== table) continue;
     const cells = [];
     let isHeader = false;
     let thCount = 0;
     let cellCount = 0;
 
-    for (const child of tr.childNodes) {
+    for (const child of Array.from(tr.childNodes)) {
       if (child.nodeType !== 1) continue; // skip text nodes
       if (child.nodeName !== 'TD' && child.nodeName !== 'TH') continue;
 
@@ -143,7 +144,7 @@ function cleanCellContent(cell) {
   if (imgs.length > 0) {
     const parts = [];
     // Collect all images
-    for (const img of imgs) {
+    for (const img of Array.from(imgs)) {
       const alt = img.getAttribute('alt') || '';
       const src = img.getAttribute('src') || img.getAttribute('data-src') || '';
       if (src) parts.push(`![${alt}](${src})`);
@@ -161,7 +162,7 @@ function cleanCellContent(cell) {
   // No images — process children normally
   let text = '';
 
-  for (const child of cell.childNodes) {
+  for (const child of Array.from(cell.childNodes)) {
     text += processNode(child);
   }
 
@@ -189,7 +190,7 @@ function extractNonImageText(cell) {
     '.ak-renderer-tableHeader-sorting-icon',     // sorting icon wrappers
     '[data-testid="media-badges"]',              // media badge overlays
   ].join(', ');
-  for (const el of clone.querySelectorAll(removeSelectors)) {
+  for (const el of Array.from(clone.querySelectorAll(removeSelectors))) {
     el.remove();
   }
   // Remove "Open image-..." or "Open Screenshot..." text left by Confluence
@@ -254,7 +255,7 @@ function processNode(child) {
  */
 function cleanInlineContent(el) {
   let text = '';
-  for (const child of el.childNodes) {
+  for (const child of Array.from(el.childNodes)) {
     if (child.nodeType === 3) {
       text += child.textContent;
     } else if (child.nodeName === 'CODE') {

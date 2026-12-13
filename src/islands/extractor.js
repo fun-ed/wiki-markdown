@@ -7,6 +7,9 @@
  */
 import { registerHandler } from './message-bus.js';
 
+const jiraDescription = '[data-testid="issue.views.field.rich-text.description"], #description-val';
+const jiraSummary = '[data-testid="issue.views.issue-base.foundation.summary.heading"], #summary-val';
+
 export function initExtractorIsland() {
   registerHandler('getPageInfo', () => Promise.resolve(getPageInfo()));
   registerHandler('extractPageContent', (msg) => Promise.resolve(extractContent(msg.options)));
@@ -26,9 +29,10 @@ function getPageInfo() {
 
 function detectConfluence() {
   return !!(
-    document.querySelector('#main-content') ||
-    document.querySelector('[data-testid="page-content"]') ||
-    document.body.classList.contains('theme-default')
+    document.querySelector('[data-testid="page-content"], .wiki-content') ||
+    (window.location.hostname.endsWith('.atlassian.net') && /^\/wiki(?:\/|$)/.test(window.location.pathname)) ||
+    (!document.querySelector(`#jira, ${jiraDescription}, ${jiraSummary}`) &&
+      (document.querySelector('#main-content') || document.body.classList.contains('theme-default')))
   );
 }
 
@@ -51,7 +55,7 @@ function detectEditor() {
 // ─── Content Extraction ──────────────────────────────────────────
 
 function extractContent(options = {}) {
-  const { includeImages = true, includeMetadata = true, selectedOnly = false } = options;
+  const { includeMetadata = true, selectedOnly = false } = options;
 
   let html = '';
   const selection = window.getSelection();
@@ -73,36 +77,29 @@ function extractContent(options = {}) {
 }
 
 function extractFullContent() {
-  // Confluence Cloud
-  const confluence =
-    document.querySelector('[data-testid="page-content"]') ||
-    document.querySelector('#main-content') ||
-    document.querySelector('.wiki-content');
+  const cloudPage = document.querySelector('[data-testid="page-content"]');
+  if (cloudPage) return cloudPage.innerHTML;
+
+  const jiraDesc = document.querySelector(jiraDescription);
+  if (jiraDesc) {
+    const summary = document.querySelector(jiraSummary);
+    const titleHtml = summary ? `<h1>${escapeHtml(summary.textContent)}</h1>` : '';
+    const rendered = jiraDesc.querySelector('.ak-renderer-document') || jiraDesc;
+    return titleHtml + rendered.innerHTML;
+  }
+
+  const confluence = document.querySelector('.wiki-content');
   if (confluence) return confluence.innerHTML;
 
-  // Jira description
-  const jiraDesc =
-    document.querySelector('[data-testid="issue.views.field.rich-text.description"]') ||
-    document.querySelector('#description-val') ||
-    document.querySelector('.user-content-block');
-  if (jiraDesc) {
-    const summary =
-      document.querySelector('[data-testid="issue.views.issue-base.foundation.summary.heading"]') ||
-      document.querySelector('#summary-val');
-    const titleHtml = summary ? `<h1>${escapeHtml(summary.textContent)}</h1>` : '';
-    return titleHtml + jiraDesc.innerHTML;
-  }
-
-  // Jira comments
   const comments = document.querySelectorAll(
-    '[data-testid="issue.activity.comments-list"] .user-content-block, .activity-comment .action-body'
+    '[data-testid="issue.activity.comments-list"] :is(.ak-renderer-document, .user-content-block:not(:has(.ak-renderer-document))), .activity-comment .action-body'
   );
   if (comments.length > 0) {
-    return [...comments].map((c) => c.innerHTML).join('\n<hr>\n');
+    return [...comments].map((comment) => comment.innerHTML).join('\n<hr>\n');
   }
 
-  // Fallback
-  const main = document.querySelector('main') || document.querySelector('[role="main"]');
+  const main = document.querySelector('.user-content-block') ||
+    document.querySelector('#main-content, main, [role="main"]');
   return main ? main.innerHTML : '';
 }
 

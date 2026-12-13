@@ -122,6 +122,8 @@ extension/
 | [jira2md](https://github.com/metysj/jira2md) | 3.0.1 | Jira → Markdown |
 | [webextension-polyfill](https://github.com/nicedoc/webextension-polyfill) | 0.12.0 | Chrome API compat |
 | [esbuild](https://esbuild.github.io/) | 0.28.2 | Bundling |
+| [sharp](https://sharp.pixelplumbing.com/) | 0.35.6 | Development image tooling |
+| [web-ext](https://github.com/mozilla/web-ext) | 10.10.0 | Firefox linting and packaging |
 
 ## Development
 
@@ -188,12 +190,12 @@ npm run build
 2. Click "Load Temporary Add-on" → select `extension/manifest.json`
 3. Extension works until Firefox restarts
 
-#### Chrome
+#### Chrome and Brave
 ```bash
 npm run package:chrome
 ```
-1. Go to `chrome://extensions` → enable "Developer mode"
-2. Click "Load unpacked" → select `dist/chrome/`
+1. Open `chrome://extensions` or `brave://extensions` and enable Developer mode.
+2. Click "Load unpacked" and select `dist/chrome/` or the extracted release ZIP directory.
 
 ### Sign for distribution (optional)
 

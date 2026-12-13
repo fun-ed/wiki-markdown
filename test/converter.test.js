@@ -37,6 +37,9 @@ assert(md2.includes('| A'), 'Table header converts');
 assert(md2.includes('| 1'), 'Table body converts');
 assert(md2.includes('---'), 'Table separator present');
 
+const nestedTable = htmlToMarkdown('<table><tbody><tr><td>Outer<table><tbody><tr><td>Nested</td></tr></tbody></table></td></tr></tbody></table>');
+assert(nestedTable.split('\n').filter((line) => line.startsWith('|')).length === 2, 'Nested table rows are not emitted as outer table rows');
+
 const md3 = htmlToMarkdown('<ul><li>item1</li><li>item2</li></ul>');
 assert(md3.includes('-   item1') || md3.includes('- item1'), 'Bullet list converts');
 
