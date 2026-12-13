@@ -136,6 +136,16 @@ function setupExportTab() {
   // State: keep track of last export for download filename and images
   let lastPageTitle = '';
   let lastImageUrls = [];
+  let lastTabId;
+
+  function fetchImages(urls) {
+    return browser.tabs.sendMessage(lastTabId, { type: 'fetchPageImages', urls });
+  }
+
+  function imageExtension(dataUri) {
+    const subtype = dataUri.match(/^data:image\/([\w.+-]+);/)?.[1] || 'png';
+    return subtype.replace(/^jpeg$/, 'jpg').replace(/^svg\+xml$/, 'svg').replace(/^x-icon$/, 'ico');
+  }
 
   btnCopy.addEventListener('click', async () => {
     btnCopy.disabled = true;
@@ -166,16 +176,14 @@ function setupExportTab() {
         metadata?.issueKey || metadata?.title || tab.title || 'export'
       );
       lastImageUrls = imageUrls || [];
+      lastTabId = tab.id;
 
-      // Step 2: Fetch images as base64 (via background script)
+      // Step 2: Fetch images as base64 from the source tab.
       let imageBase64Map = new Map();
       if (options.includeImages && imageUrls.length > 0) {
         setStatus(`Converting ${imageUrls.length} images to base64...`);
-        const urlMap = await browser.runtime.sendMessage({
-          type: 'fetchImagesAsBase64',
-          urls: imageUrls,
-        });
-        imageBase64Map = new Map(Object.entries(urlMap));
+        const urlMap = await fetchImages(imageUrls);
+        imageBase64Map = new Map(Object.entries(urlMap).filter(([, value]) => value.startsWith('data:image/')));
       }
 
       // Step 3: Convert HTML to Markdown
@@ -187,7 +195,7 @@ function setupExportTab() {
       output.value = md;
       btnCopyOutput.disabled = false;
       btnDownload.disabled = false;
-      if (lastImageUrls.length > 0) btnExportImages.disabled = false;
+      btnExportImages.disabled = lastImageUrls.length === 0;
       const imgStatus = options.includeImages
         ? `${imageBase64Map.size} images embedded`
         : `${lastImageUrls.length} images found (use Export/Download to save)`;
@@ -226,12 +234,9 @@ function setupExportTab() {
       // fetch and embed now
       if (lastImageUrls.length > 0 && !mdContent.includes('data:image/')) {
         setStatus(`Embedding ${lastImageUrls.length} images as base64...`);
-        const urlMap = await browser.runtime.sendMessage({
-          type: 'fetchImagesAsBase64',
-          urls: lastImageUrls,
-        });
+        const urlMap = await fetchImages(lastImageUrls);
         for (const [originalUrl, dataUri] of Object.entries(urlMap)) {
-          if (!dataUri.startsWith('data:')) continue;
+          if (!dataUri.startsWith('data:image/')) continue;
           mdContent = mdContent.split(originalUrl).join(dataUri);
         }
       }
@@ -240,26 +245,22 @@ function setupExportTab() {
       setStatus('Saving markdown + images...');
 
       if (lastImageUrls.length > 0) {
-        const urlMap = await browser.runtime.sendMessage({
-          type: 'fetchImagesAsBase64',
-          urls: lastImageUrls,
-        });
+        const urlMap = await fetchImages(lastImageUrls);
 
         let imgIdx = 0;
         for (const [originalUrl, dataUri] of Object.entries(urlMap)) {
-          if (!dataUri.startsWith('data:')) continue;
+          if (!dataUri.startsWith('data:image/')) continue;
           imgIdx++;
-          const mimeMatch = dataUri.match(/^data:image\/(\w+);/);
-          const ext = mimeMatch ? mimeMatch[1].replace('jpeg', 'jpg') : 'png';
-          const imgName = `img${String(imgIdx).padStart(2, '0')}.${ext}`;
+          const imgName = `img${String(imgIdx).padStart(2, '0')}.${imageExtension(dataUri)}`;
           const localPath = `images/${imgName}`;
 
           // Save image file to folder
-          await browser.runtime.sendMessage({
+          const download = await browser.runtime.sendMessage({
             type: 'downloadToFolder',
             dataUri,
             filePath: `${lastPageTitle}/${localPath}`,
           });
+          if (!download.success) continue;
 
           // Replace ALL occurrences of this URL in markdown (base64 or original)
           mdContent = mdContent.split(originalUrl).join(localPath);
@@ -292,35 +293,39 @@ function setupExportTab() {
 
   // Export all images into folder/images/
   btnExportImages.addEventListener('click', async () => {
-    if (lastImageUrls.length === 0) return;
+    const urls = lastImageUrls;
+    if (urls.length === 0) return;
+    const folder = `${lastPageTitle}/images/`;
     btnExportImages.disabled = true;
     btnExportImages.textContent = 'Downloading...';
-    setStatus(`Downloading ${lastImageUrls.length} images...`);
+    setStatus(`Downloading ${urls.length} images...`);
 
     try {
-      const urlMap = await browser.runtime.sendMessage({
-        type: 'fetchImagesAsBase64',
-        urls: lastImageUrls,
-      });
+      const urlMap = await fetchImages(urls);
 
       let count = 0;
       for (const [, dataUri] of Object.entries(urlMap)) {
-        if (!dataUri.startsWith('data:')) continue;
-        const mimeMatch = dataUri.match(/^data:image\/(\w+);/);
-        const ext = mimeMatch ? mimeMatch[1].replace('jpeg', 'jpg') : 'png';
-        const imgName = `img${String(count + 1).padStart(2, '0')}.${ext}`;
-        const filePath = `${lastPageTitle}/images/${imgName}`;
+        if (!dataUri.startsWith('data:image/')) continue;
+        const imgName = `img${String(count + 1).padStart(2, '0')}.${imageExtension(dataUri)}`;
+        const filePath = `${folder}${imgName}`;
 
-        await browser.runtime.sendMessage({
+        const download = await browser.runtime.sendMessage({
           type: 'downloadToFolder',
           dataUri,
           filePath,
         });
+        if (!download.success) continue;
         count++;
         await new Promise((r) => setTimeout(r, 150));
       }
 
-      setStatus(`Saved ${count} images → ${lastPageTitle}/images/`, 'success');
+      if (count === 0) {
+        setStatus('No images were saved. Refresh the source page and try again.', 'error');
+      } else {
+        const total = urls.length;
+        const summary = count === total ? `${count} images` : `${count} of ${total} images`;
+        setStatus(`Saved ${summary} → ${folder}`, count === total ? 'success' : 'error');
+      }
     } catch (e) {
       setStatus(`Error: ${e.message}`, 'error');
     } finally {
@@ -353,11 +358,15 @@ function setupExportTab() {
       const filePath = `${title}/${title}.html`;
 
       // Save HTML file
-      await browser.runtime.sendMessage({
+      const htmlDownload = await browser.runtime.sendMessage({
         type: 'downloadToFolder',
         dataUri,
         filePath,
       });
+      if (!htmlDownload.success) {
+        setStatus(`Error: ${htmlDownload.error}`, 'error');
+        return;
+      }
 
       // Download accompanying local media (videos, attachments) referenced by the HTML
       let mediaCount = 0;
@@ -381,11 +390,9 @@ function setupExportTab() {
       }
 
       const sizeMB = (result.size / 1024 / 1024).toFixed(1);
-      const imgInfo = result.imageFiles?.length > 0
-        ? `, ${result.imageFiles.length} images saved`
-        : '';
-      const extra = mediaCount > 0 ? `, ${mediaCount} media files` : '';
-      setStatus(`Saved: ${filePath} (${sizeMB}MB, ${result.imageCount} images${imgInfo}${extra})`, 'success');
+      const failedMedia = allMedia.length - mediaCount;
+      const extra = allMedia.length > 0 ? `, ${mediaCount} of ${allMedia.length} media files saved` : '';
+      setStatus(`Saved: ${filePath} (${sizeMB}MB, ${result.imageCount} images${extra})`, failedMedia ? 'error' : 'success');
     } catch (e) {
       setStatus(`Error: ${e.message}`, 'error');
     } finally {

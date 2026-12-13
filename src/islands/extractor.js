@@ -6,6 +6,7 @@
  * Handles: getPageInfo, extractPageContent
  */
 import { registerHandler } from './message-bus.js';
+import { fetchPageImages } from './image-fetch.js';
 
 const jiraDescription = '[data-testid="issue.views.field.rich-text.description"], #description-val';
 const jiraSummary = '[data-testid="issue.views.issue-base.foundation.summary.heading"], #summary-val';
@@ -13,6 +14,7 @@ const jiraSummary = '[data-testid="issue.views.issue-base.foundation.summary.hea
 export function initExtractorIsland() {
   registerHandler('getPageInfo', () => Promise.resolve(getPageInfo()));
   registerHandler('extractPageContent', (msg) => Promise.resolve(extractContent(msg.options)));
+  registerHandler('fetchPageImages', (msg) => fetchPageImages(msg.urls));
 }
 
 // ─── Page Detection ──────────────────────────────────────────────

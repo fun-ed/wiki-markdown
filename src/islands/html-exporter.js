@@ -5,7 +5,8 @@
  *
  * Handles: exportSingleHtml
  */
-import { registerHandler, sendToBackground } from './message-bus.js';
+import { registerHandler } from './message-bus.js';
+import { fetchPageImages } from './image-fetch.js';
 
 export function initHtmlExporterIsland() {
   registerHandler('exportSingleHtml', (msg) => exportSingleHtml(msg.options));
@@ -28,7 +29,7 @@ async function exportSingleHtml(options = {}) {
     if (inlineImages) {
       imageCount = await inlineImagesInClone(clone);
     } else {
-      imageFiles = localizeImagesInClone(clone);
+      imageFiles = await localizeImagesInClone(clone);
       imageCount = imageFiles.length;
     }
 
@@ -142,10 +143,7 @@ async function inlineImagesInClone(clone) {
   const urls = [...urlSet];
   if (urls.length === 0) return 0;
 
-  const imageMap = await sendToBackground({
-    type: 'fetchImagesAsBase64',
-    urls,
-  });
+  const imageMap = await fetchPageImages(urls);
 
   let count = 0;
   for (const img of imgs) {
@@ -164,9 +162,9 @@ async function inlineImagesInClone(clone) {
 /**
  * Rewrite <img src> in clone to local relative paths (images/img01.png).
  * Returns array of { url, localPath, filename } for popup to download.
- * Mirrors inlineImagesInClone's URL resolution but without fetching.
+ * Resolve page-scoped URLs before handing image downloads to the background.
  */
-function localizeImagesInClone(clone) {
+async function localizeImagesInClone(clone) {
   const imgs = clone.querySelectorAll('img');
   const imageFiles = [];
   const urlSet = new Set();
@@ -185,16 +183,20 @@ function localizeImagesInClone(clone) {
 
   if (urlSet.size === 0) return imageFiles;
 
-  // Build URL→localPath mapping
+  const pageImages = await fetchPageImages([...urlSet].filter((url) => url.startsWith('blob:')));
   const urlToLocal = new Map();
   let idx = 0;
   for (const url of urlSet) {
+    const downloadUrl = url.startsWith('blob:') ? pageImages[url] : decodeHtmlEntities(url);
+    if (!downloadUrl) continue;
     idx++;
-    const imgName = `img${String(idx).padStart(2, '0')}.png`;
+    const subtype = downloadUrl.match(/^data:image\/([\w.+-]+);/)?.[1] || 'png';
+    const extension = subtype.replace(/^jpeg$/, 'jpg').replace(/^svg\+xml$/, 'svg').replace(/^x-icon$/, 'ico');
+    const imgName = `img${String(idx).padStart(2, '0')}.${extension}`;
     const localPath = `images/${imgName}`;
     urlToLocal.set(url, { localPath, filename: imgName });
     imageFiles.push({
-      url: decodeHtmlEntities(url),
+      url: downloadUrl,
       localPath,
       filename: imgName,
       type: 'image',

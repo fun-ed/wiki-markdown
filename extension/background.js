@@ -204,22 +204,42 @@ async function handleDownloadAttachments(items, folderName) {
  * Used by popup for .md, .html, and individual image exports.
  */
 async function handleDownloadToFolder(dataUri, filePath) {
+  let blobUrl;
   try {
-    // Firefox doesn't allow data: URIs in downloads.download
-    // Convert to Blob URL first
-    const blobUrl = await dataUriToBlobUrl(dataUri);
-    await browser.downloads.download({
-      url: blobUrl,
+    // Firefox's background page can create a Blob URL. Chromium service workers cannot.
+    if (typeof URL.createObjectURL === 'function') blobUrl = await dataUriToBlobUrl(dataUri);
+    const id = await browser.downloads.download({
+      url: blobUrl || dataUri,
       filename: filePath,
       saveAs: false,
     });
-    // Clean up blob URL after a delay (download needs time to start)
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    await waitForDownload(id);
     return { success: true };
   } catch (e) {
     console.warn(`[Wiki↔MD] Download failed: ${filePath}`, e);
     return { success: false, error: e.message };
+  } finally {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
   }
+}
+
+function waitForDownload(id) {
+  return new Promise((resolve, reject) => {
+    const finish = (state, error) => {
+      if (state !== 'complete' && state !== 'interrupted') return;
+      browser.downloads.onChanged.removeListener(onChanged);
+      if (state === 'complete') resolve();
+      else reject(new Error(error || 'Download interrupted'));
+    };
+    const onChanged = (delta) => {
+      if (delta.id === id) finish(delta.state?.current, delta.error?.current);
+    };
+    browser.downloads.onChanged.addListener(onChanged);
+    browser.downloads.search({ id }).then(([item]) => {
+      if (item) finish(item.state, item.error);
+      else finish('interrupted', 'Download was not found');
+    }, (error) => finish('interrupted', error.message));
+  });
 }
 
 async function dataUriToBlobUrl(dataUri) {
